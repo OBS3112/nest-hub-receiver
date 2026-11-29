@@ -28,7 +28,7 @@ var DEBUG_URL  = 'http://' + PC_IP + ':9090/debug';
 var BOOT_TS    = Date.now();
 
 var debugState = {
-  receiver_version: '2.4-caf-native',
+  receiver_version: '2.5-caf-1h',
   boot_ts: BOOT_TS,
   uptime_s: 0,
   visible: !document.hidden,
@@ -95,8 +95,15 @@ function loadMediaSession() {
 }
 
 pm.addEventListener(cast.framework.events.EventType.PAUSE, function() {
-  debugState.cast_state = 'paused';
-  fetch(HB_URL + '?state=paused', {mode:'no-cors', cache:'no-cache', keepalive:true}).catch(function(){});
+  setTimeout(function() {
+    if (pm.getPlayerState() !== cast.framework.messages.PlayerState.PAUSED) return;
+    var media = pm.getMediaInformation();
+    var dur = media && media.duration;
+    var cur = pm.getCurrentTimeSec();
+    if (dur && cur >= dur - 1.0) return;
+    debugState.cast_state = 'paused';
+    fetch(HB_URL + '?state=paused', {mode:'no-cors', cache:'no-cache', keepalive:true}).catch(function(){});
+  }, 150);
 });
 
 pm.addEventListener(cast.framework.events.EventType.MEDIA_FINISHED, function() {
