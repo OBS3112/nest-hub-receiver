@@ -22,13 +22,13 @@ cast-media-player { position:fixed; bottom:0; right:0; width:1px; height:1px; op
 <script>
 var PC_IP      = '192.168.100.112';
 var PLAYER_URL = 'http://' + PC_IP + ':1984/player.html';
-var MEDIA_URL  = 'https://obs3112.github.io/nest-hub-receiver/keepalive.mp4';
+var MEDIA_URL  = 'https://obs3112.github.io/nest-hub-receiver/keepalive.mp4?v=3600';
 var HB_URL     = 'http://' + PC_IP + ':9090/hb';
 var DEBUG_URL  = 'http://' + PC_IP + ':9090/debug';
 var BOOT_TS    = Date.now();
 
 var debugState = {
-  receiver_version: '2.5-caf-1h',
+  receiver_version: '2.6-caf-1h',
   boot_ts: BOOT_TS,
   uptime_s: 0,
   visible: !document.hidden,
