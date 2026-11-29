@@ -10,54 +10,46 @@ html, body { width:100%; height:100%; background:#0d1117; overflow:hidden; }
 h1 { font-size:22px; letter-spacing:2px; }
 .dot { animation:blink 1s infinite; }
 @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.2} }
-#vnc { position:fixed; inset:0; width:100%; height:100%; border:none; display:none; }
-audio { display:none; }
-video#dummy { display:none; }
+#vnc { position:fixed; inset:0; width:100%; height:100%; border:none; display:none; z-index:9999; }
+/* Ẩn toàn bộ CAF default media UI */
+cast-media-player { display:none !important; }
 </style>
 </head>
 <body>
 <div id="splash"><h1>ThienOS Linux Desktop</h1><div>Connecting<span class="dot">...</span></div></div>
 <iframe id="vnc"></iframe>
-<audio id="aud" autoplay></audio>
-<video id="dummy" loop muted playsinline></video>
+<!-- hidden video element: CAF PlayerManager dùng element này thay vì tự render overlay -->
+<video id="dummy" style="display:none" muted playsinline loop></video>
+<audio id="aud" autoplay style="display:none"></audio>
 <script src="//www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
 <script>
-var PC_IP = '192.168.100.112';
-var VNC_URL = 'http://' + PC_IP + ':6080/vnc.html?autoconnect=1&reconnect=1&reconnect_delay=1000&resize=remote&quality=0&compression=0&show_dot=false';
+var PC_IP    = '192.168.100.112';
+var VNC_URL  = 'http://' + PC_IP + ':6080/vnc.html?autoconnect=1&reconnect=1&reconnect_delay=1000&resize=remote&quality=0&compression=0&show_dot=false';
 var AUDIO_URL = 'http://' + PC_IP + ':8000/stream.mp3';
-var HB_URL = 'http://' + PC_IP + ':9090/hb';
+var HB_URL   = 'http://' + PC_IP + ':9090/hb';
 
 var ctx = cast.framework.CastReceiverContext.getInstance();
+var pm  = ctx.getPlayerManager();
 var opts = new cast.framework.CastReceiverOptions();
-opts.maxInactivity = 36000;
+opts.maxInactivity    = 36000;
 opts.disableIdleTimeout = true;
+// KHÔNG set skipPlayersLoad — để CAF quản lý media state → Fuchsia thấy media
 
-// ── CAF PlayerManager: load silent media để Fuchsia OS nhận ra là media session ──
-var pm = ctx.getPlayerManager();
+// Point CAF tới hidden <video> → không overlay noVNC
+pm.setMediaElement(document.getElementById('dummy'));
 
-// Intercept LOAD — allow nhưng redirect sang silent dummy src
-pm.setMessageInterceptor(
-  cast.framework.messages.MessageType.LOAD,
-  function(req) {
-    // Fuchsia sẽ thấy media đang load → treat as video session
-    return req;
-  }
-);
-
-// Khi media PAUSE (do swipe) → báo dashcast ngay qua heartbeat channel
+// Khi Fuchsia gửi PAUSE (swipe gesture) → dashcast detect qua heartbeat
 pm.addEventListener(cast.framework.events.EventType.PAUSE, function() {
-  // Gửi special signal "paused" → dashcast detect → recast
   fetch(HB_URL + '?state=paused', {mode:'no-cors', cache:'no-cache'}).catch(function(){});
-  // Resume ngay sau 200ms (force foreground)
-  setTimeout(function() {
-    try { pm.play(); } catch(e) {}
-  }, 200);
+  // CAF tự resume sau 300ms → cast quay về foreground
+  setTimeout(function() { try { pm.play(); } catch(e) {} }, 300);
 });
 
 pm.addEventListener(cast.framework.events.EventType.PLAYING, function() {
   fetch(HB_URL + '?state=playing', {mode:'no-cors', cache:'no-cache'}).catch(function(){});
 });
 
+// Custom message: nhận novnc_url / audio_url từ dashcast
 ctx.addCustomMessageListener('urn:x-cast:com.thienvutech.nestlinux', function(e) {
   var d = e.data;
   if (d && d.novnc_url) loadVNC(d.novnc_url);
@@ -66,27 +58,19 @@ ctx.addCustomMessageListener('urn:x-cast:com.thienvutech.nestlinux', function(e)
 
 ctx.start(opts);
 
-// ── Visibility API: stop heartbeat khi bị push background (swipe photo frame) ──
+// ── Visibility: stop heartbeat khi bị push background ──
 var hbInterval = null;
-
 function startHeartbeat() {
   if (hbInterval) return;
   hbInterval = setInterval(sendHeartbeat, 5000);
   sendHeartbeat();
 }
-
 function stopHeartbeat() {
   if (hbInterval) { clearInterval(hbInterval); hbInterval = null; }
 }
-
 document.addEventListener('visibilitychange', function() {
-  if (document.hidden) {
-    stopHeartbeat();
-  } else {
-    startHeartbeat();
-    // Resume media nếu đang pause
-    try { pm.play(); } catch(e) {}
-  }
+  if (document.hidden) { stopHeartbeat(); }
+  else { startHeartbeat(); try { pm.play(); } catch(e) {} }
 });
 
 function sendHeartbeat() {
@@ -97,11 +81,9 @@ function loadVNC(url) {
   document.getElementById('splash').style.display = 'none';
   var f = document.getElementById('vnc'); f.style.display = 'block'; f.src = url;
 }
-
 function loadAudio(url) {
   var a = document.getElementById('aud'); a.src = url; a.play().catch(function(){});
 }
-
 function retryAudio() {
   var a = document.getElementById('aud');
   if (!a.src) return;
@@ -109,7 +91,6 @@ function retryAudio() {
 }
 
 setTimeout(function(){ loadVNC(VNC_URL); loadAudio(AUDIO_URL); startHeartbeat(); }, 1500);
-
 document.getElementById('aud').addEventListener('error', retryAudio);
 document.getElementById('aud').addEventListener('ended', retryAudio);
 document.getElementById('aud').addEventListener('stalled', retryAudio);
