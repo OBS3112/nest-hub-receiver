@@ -46,6 +46,12 @@ function retryAudio() {
   setTimeout(function(){ a.load(); a.play().catch(function(){}); }, 3000);
 }
 setTimeout(function(){ loadVNC(VNC_URL); loadAudio(AUDIO_URL); }, 1500);
+// Heartbeat ping → dashcast PC mỗi 5s để detect khi receiver bị pushed xuống background
+function sendHeartbeat() {
+  fetch('http://' + PC_IP + ':9090/hb', {mode:'no-cors', cache:'no-cache'}).catch(function(){});
+}
+setInterval(sendHeartbeat, 5000);
+sendHeartbeat();
 document.getElementById('aud').addEventListener('error', retryAudio);
 document.getElementById('aud').addEventListener('ended', retryAudio);
 document.getElementById('aud').addEventListener('stalled', retryAudio);
