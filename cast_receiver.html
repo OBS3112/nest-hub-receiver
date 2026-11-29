@@ -11,13 +11,13 @@ h1 { font-size:22px; letter-spacing:2px; }
 .dot { animation:blink 1s infinite; }
 @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.2} }
 #vnc { position:fixed; inset:0; width:100%; height:100%; border:none; display:none; z-index:9999; }
-cast-media-player { display:none !important; }
+cast-media-player { position:fixed; bottom:0; right:0; width:1px; height:1px; opacity:0.01; pointer-events:none; z-index:1; }
 </style>
 </head>
 <body>
 <div id="splash"><h1>ThienOS Linux Desktop</h1><div>Connecting<span class="dot">...</span></div></div>
 <iframe id="vnc" allow="autoplay"></iframe>
-<video id="dummy" style="position:fixed;bottom:0;right:0;width:1px;height:1px;opacity:0.01;pointer-events:none;z-index:1" muted playsinline loop></video>
+<cast-media-player></cast-media-player>
 <script src="//www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
 <script>
 var PC_IP      = '192.168.100.112';
@@ -28,7 +28,7 @@ var DEBUG_URL  = 'http://' + PC_IP + ':9090/debug';
 var BOOT_TS    = Date.now();
 
 var debugState = {
-  receiver_version: '2.3-caf-https',
+  receiver_version: '2.4-caf-native',
   boot_ts: BOOT_TS,
   uptime_s: 0,
   visible: !document.hidden,
@@ -71,7 +71,12 @@ var opts = new cast.framework.CastReceiverOptions();
 opts.maxInactivity = 36000;
 opts.disableIdleTimeout = true;
 opts.supportedCommands = cast.framework.messages.Command.ALL_BASIC_MEDIA;
-pm.setMediaElement(document.getElementById('dummy'));
+pm.addEventListener(cast.framework.events.EventType.ERROR, function(e) {
+  try {
+    debugState.receiver_errors = (debugState.receiver_errors || []).concat([JSON.stringify(e).slice(0,160)]).slice(-5);
+    if (typeof sendDebug === 'function') sendDebug();
+  } catch(_) {}
+});
 
 function loadMediaSession() {
   try {
@@ -84,7 +89,9 @@ function loadMediaSession() {
     req.media.metadata.title = 'ThienOS Linux Desktop';
     req.autoplay = true;
     pm.load(req);
-  } catch(e) {}
+  } catch(e) {
+    debugState.receiver_errors = (debugState.receiver_errors || []).concat(['load_exc:' + e]).slice(-5);
+  }
 }
 
 pm.addEventListener(cast.framework.events.EventType.PAUSE, function() {
