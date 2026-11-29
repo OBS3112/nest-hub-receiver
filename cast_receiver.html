@@ -23,6 +23,48 @@ cast-media-player { display:none !important; }
 var PC_IP      = '192.168.100.112';
 var PLAYER_URL = 'http://' + PC_IP + ':1984/player.html';
 var HB_URL     = 'http://' + PC_IP + ':9090/hb';
+var DEBUG_URL  = 'http://' + PC_IP + ':9090/debug';
+var BOOT_TS    = Date.now();
+
+var debugState = {
+  receiver_version: '2.0-debug',
+  boot_ts: BOOT_TS,
+  uptime_s: 0,
+  visible: !document.hidden,
+  screen: window.innerWidth + 'x' + window.innerHeight,
+  dpr: window.devicePixelRatio || 1,
+  ua: navigator.userAgent,
+  player_url: '',
+  cast_state: 'init',
+  receiver_errors: [],
+  player_stats: null
+};
+
+window.addEventListener('error', function(ev) {
+  debugState.receiver_errors.push(String(ev.message || 'error').slice(0, 120));
+  if (debugState.receiver_errors.length > 5) debugState.receiver_errors.shift();
+});
+
+window.addEventListener('message', function(ev) {
+  if (ev.data && ev.data.type === 'thienos_stats') {
+    debugState.player_stats = ev.data.stats;
+  }
+});
+
+function sendDebug() {
+  debugState.uptime_s = Math.round((Date.now() - BOOT_TS) / 1000);
+  debugState.visible = !document.hidden;
+  debugState.screen = window.innerWidth + 'x' + window.innerHeight;
+  try {
+    fetch(DEBUG_URL, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify(debugState),
+      keepalive: true
+    }).catch(function(){});
+  } catch(e) {}
+}
 
 var ctx  = cast.framework.CastReceiverContext.getInstance();
 var pm   = ctx.getPlayerManager();
@@ -31,34 +73,56 @@ opts.maxInactivity = 36000;
 opts.disableIdleTimeout = true;
 pm.setMediaElement(document.getElementById('dummy'));
 
+ctx.addEventListener(cast.framework.system.EventType.READY, function() {
+  debugState.cast_state = 'ready';
+  sendDebug();
+});
+
 pm.addEventListener(cast.framework.events.EventType.PAUSE, function() {
+  debugState.cast_state = 'paused';
   fetch(HB_URL + '?state=paused', {mode:'no-cors', cache:'no-cache', keepalive:true}).catch(function(){});
   setTimeout(function() { try { pm.play(); } catch(e) {} }, 250);
 });
 
 ctx.addCustomMessageListener('urn:x-cast:com.thienvutech.nestlinux', function(e) {
   var d = e.data;
-  if (d && d.novnc_url) loadVNC(d.novnc_url);
+  if (!d) return;
+  if (d.novnc_url) loadVNC(d.novnc_url);
+  if (d.debug_ping) sendDebug();
+  if (d.osd !== undefined) {
+    var f = document.getElementById('vnc');
+    if (f && f.contentWindow) f.contentWindow.postMessage({ type: 'set_osd', enabled: !!d.osd }, '*');
+  }
 });
 
 ctx.start(opts);
 
 var hbInterval = null;
+var dbgInterval = null;
 function startHeartbeat() {
-  if (hbInterval) return;
-  hbInterval = setInterval(sendHeartbeat, 3000);
-  sendHeartbeat();
+  if (!hbInterval) {
+    hbInterval = setInterval(sendHeartbeat, 3000);
+    sendHeartbeat();
+  }
+  if (!dbgInterval) {
+    dbgInterval = setInterval(sendDebug, 3000);
+    sendDebug();
+  }
 }
 function stopHeartbeat() {
   if (hbInterval) { clearInterval(hbInterval); hbInterval = null; }
+  if (dbgInterval) { clearInterval(dbgInterval); dbgInterval = null; }
 }
 function notifyHidden() {
   stopHeartbeat();
+  debugState.visible = false;
+  debugState.cast_state = 'hidden';
+  sendDebug();
   fetch(HB_URL + '?state=hidden', {mode:'no-cors', cache:'no-cache', keepalive:true}).catch(function(){});
 }
 document.addEventListener('visibilitychange', function() {
   if (document.hidden) { notifyHidden(); }
-  else { startHeartbeat(); }
+  else { debugState.cast_state = 'visible'; startHeartbeat(); }
 });
 window.addEventListener('pagehide', notifyHidden);
 
@@ -70,13 +134,17 @@ function loadVNC(url) {
   document.getElementById('splash').style.display = 'none';
   var f = document.getElementById('vnc');
   f.style.display = 'block';
-  if (f.src !== url) f.src = url;
+  if (f.src !== url) {
+    f.src = url;
+    debugState.player_url = url;
+    sendDebug();
+  }
 }
 
 setTimeout(function(){
-  loadVNC(PLAYER_URL);
+  loadVNC(PLAYER_URL + '?t=' + Date.now());
   startHeartbeat();
-}, 1000);
+}, 800);
 </script>
 </body>
 </html>
