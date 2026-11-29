@@ -11,33 +11,72 @@ h1 { font-size:22px; letter-spacing:2px; }
 .dot { animation:blink 1s infinite; }
 @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.2} }
 #vnc { position:fixed; inset:0; width:100%; height:100%; border:none; display:none; z-index:9999; }
-/* Ẩn toàn bộ CAF default media UI */
 cast-media-player { display:none !important; }
 </style>
 </head>
 <body>
 <div id="splash"><h1>ThienOS Linux Desktop</h1><div>Connecting<span class="dot">...</span></div></div>
-<iframe id="vnc"></iframe>
-<!-- hidden video element: CAF PlayerManager dùng element này thay vì tự render overlay -->
+<iframe id="vnc" allow="autoplay"></iframe>
 <video id="dummy" style="display:none" muted playsinline loop></video>
-<audio id="aud" autoplay style="display:none"></audio>
 <script src="//www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
 <script>
-var PC_IP    = '192.168.100.112';
-var VNC_URL  = 'http://' + PC_IP + ':6080/vnc.html?autoconnect=1&reconnect=1&reconnect_delay=1000&resize=remote&quality=6&compression=2&show_dot=false';
-var AUDIO_URL = 'http://' + PC_IP + ':8000/stream.mp3';
-var HB_URL   = 'http://' + PC_IP + ':9090/hb';
-var ctx = cast.framework.CastReceiverContext.getInstance();
-var pm  = ctx.getPlayerManager();
+var PC_IP      = '192.168.100.112';
+var PLAYER_URL = 'http://' + PC_IP + ':1984/player.html';
+var HB_URL     = 'http://' + PC_IP + ':9090/hb';
+
+var ctx  = cast.framework.CastReceiverContext.getInstance();
+var pm   = ctx.getPlayerManager();
 var opts = new cast.framework.CastReceiverOptions();
-opts.maxInactivity    = 36000;
+opts.maxInactivity = 36000;
 opts.disableIdleTimeout = true;
-// KHÔNG set skipPlayersLoad — để CAF quản lý media state → Fuchsia thấy media
-// Point CAF tới hidden <video> → Fuchsia thấy media session nhưng không render overlay
 pm.setMediaElement(document.getElementById('dummy'));
-// Tự load LIVE audio vào CAF PM → Fuchsia nhận ra media session, hiện media controls nhỏ
-function loadMediaSession(audioUrl) {
-  try {
-    var req = new cast.framework.messages.LoadRequestData();
-    req.media = new cast.framework.messages.MediaInformation();
-    req.media.contentId = audioUrl;
+
+pm.addEventListener(cast.framework.events.EventType.PAUSE, function() {
+  fetch(HB_URL + '?state=paused', {mode:'no-cors', cache:'no-cache', keepalive:true}).catch(function(){});
+  setTimeout(function() { try { pm.play(); } catch(e) {} }, 250);
+});
+
+ctx.addCustomMessageListener('urn:x-cast:com.thienvutech.nestlinux', function(e) {
+  var d = e.data;
+  if (d && d.novnc_url) loadVNC(d.novnc_url);
+});
+
+ctx.start(opts);
+
+var hbInterval = null;
+function startHeartbeat() {
+  if (hbInterval) return;
+  hbInterval = setInterval(sendHeartbeat, 3000);
+  sendHeartbeat();
+}
+function stopHeartbeat() {
+  if (hbInterval) { clearInterval(hbInterval); hbInterval = null; }
+}
+function notifyHidden() {
+  stopHeartbeat();
+  fetch(HB_URL + '?state=hidden', {mode:'no-cors', cache:'no-cache', keepalive:true}).catch(function(){});
+}
+document.addEventListener('visibilitychange', function() {
+  if (document.hidden) { notifyHidden(); }
+  else { startHeartbeat(); }
+});
+window.addEventListener('pagehide', notifyHidden);
+
+function sendHeartbeat() {
+  fetch(HB_URL, {mode:'no-cors', cache:'no-cache'}).catch(function(){});
+}
+
+function loadVNC(url) {
+  document.getElementById('splash').style.display = 'none';
+  var f = document.getElementById('vnc');
+  f.style.display = 'block';
+  if (f.src !== url) f.src = url;
+}
+
+setTimeout(function(){
+  loadVNC(PLAYER_URL);
+  startHeartbeat();
+}, 1000);
+</script>
+</body>
+</html>
